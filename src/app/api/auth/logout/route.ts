@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie } from "@/lib/auth";
+import { clearSessionCookieOnResponse } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
 
 export async function POST() {
-  await clearSessionCookie();
-  return NextResponse.json({ success: true });
+  const response = NextResponse.json(
+    { success: true },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
+  clearSessionCookieOnResponse(response);
+  return response;
 }

@@ -2,18 +2,14 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Lock, Mail, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Primitives";
-import { useAuth } from "@/components/providers/AuthProvider";
 
 export default function AdminLoginPage() {
-  const router = useRouter();
-  const { refresh } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -25,14 +21,13 @@ export default function AdminLoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ email, password, expectedRole: "ADMIN" }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Admin sign in failed.");
-      await refresh();
       toast.success("Admin authenticated.");
-      router.push("/admin");
-      router.refresh();
+      window.location.assign(data.redirectTo || "/admin");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not sign in.");
     } finally {

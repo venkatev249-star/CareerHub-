@@ -2,19 +2,17 @@
 
 import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Building2, Briefcase, Lock, Mail, User, ArrowRight, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
-import { useAuth } from "@/components/providers/AuthProvider";
+import { getDashboardPath, normalizeUserRole } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 function RegisterForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const { refresh } = useAuth();
 
   const initialRole = searchParams.get("role") === "RECRUITER" ? "RECRUITER" : "CANDIDATE";
   const [role, setRole] = useState<"CANDIDATE" | "RECRUITER">(initialRole);
@@ -32,6 +30,7 @@ function RegisterForm() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           name,
           email,
@@ -43,10 +42,9 @@ function RegisterForm() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Registration failed.");
 
-      await refresh();
+      const actualRole = normalizeUserRole(data?.user?.role) || role;
       toast.success("Account created successfully! Welcome to CareerHub.");
-      router.push(role === "RECRUITER" ? "/recruiter" : "/candidate");
-      router.refresh();
+      window.location.assign(data.redirectTo || getDashboardPath(actualRole));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not register.");
     } finally {

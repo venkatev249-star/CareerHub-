@@ -2,19 +2,16 @@
 
 import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Lock, Mail, ArrowRight, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
-import { useAuth } from "@/components/providers/AuthProvider";
-import { DASHBOARD_HOME } from "@/lib/constants";
+import { normalizeUserRole, resolvePostLoginRedirect } from "@/lib/constants";
 
 function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const { refresh } = useAuth();
   const nextPath = searchParams.get("next");
 
   const [email, setEmail] = useState("");
@@ -28,19 +25,20 @@ function LoginForm() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Sign in failed.");
 
-      await refresh();
+      const role = normalizeUserRole(data?.user?.role);
+      if (!role) {
+        throw new Error("Could not determine your account role. Please try again.");
+      }
+
       toast.success(`Welcome back, ${data.user.name}!`);
-      const target =
-        nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
-          ? nextPath
-          : DASHBOARD_HOME[data.user.role as keyof typeof DASHBOARD_HOME] || "/";
-      router.push(target);
-      router.refresh();
+      const target = resolvePostLoginRedirect(role, nextPath);
+      window.location.assign(target);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not sign in.");
     } finally {

@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { setSessionCookie, verifyPassword } from "@/lib/auth";
+import { attachSessionCookie, verifyPassword } from "@/lib/auth";
+import { getDashboardPath, normalizeUserRole } from "@/lib/constants";
 import { loginSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
@@ -38,7 +41,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
-    if (data.expectedRole && user.role !== data.expectedRole) {
+    const role = normalizeUserRole(user.role);
+    if (!role) {
+      return NextResponse.json(
+        { error: "Your account role is misconfigured. Please contact support." },
+        { status: 500 }
+      );
+    }
+
+    if (data.expectedRole && role !== data.expectedRole) {
       return NextResponse.json(
         { error: `This login portal is for ${data.expectedRole.toLowerCase()} accounts only.` },
         { status: 403 }
@@ -50,22 +61,29 @@ export async function POST(req: Request) {
       data: { lastLoginAt: new Date() },
     });
 
-    await setSessionCookie({
+    const redirectTo = getDashboardPath(role);
+    const response = NextResponse.json(
+      {
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role,
+          avatarUrl: user.avatarUrl,
+        },
+        redirectTo,
+      },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
+
+    await attachSessionCookie(response, {
       userId: user.id,
       email: user.email,
-      role: user.role,
+      role,
       name: user.name,
     });
 
-    return NextResponse.json({
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        avatarUrl: user.avatarUrl,
-      },
-    });
+    return response;
   } catch (error) {
     return handleApiError(error);
   }

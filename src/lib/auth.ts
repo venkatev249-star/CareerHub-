@@ -1,9 +1,11 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import type { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "./prisma";
+import { normalizeUserRole } from "./constants";
 
 export const SESSION_COOKIE_NAME = "careerhub_session";
 const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 7; // 7 days
@@ -36,8 +38,27 @@ export function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
+export function getSessionCookieOptions(maxAge = SESSION_DURATION_SECONDS) {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge,
+  };
+}
+
 export async function createSessionToken(payload: SessionPayload): Promise<string> {
-  return new SignJWT({ ...payload })
+  const role = normalizeUserRole(payload.role);
+  if (!role) {
+    throw new AuthError("Invalid user role.", 500);
+  }
+  return new SignJWT({
+    userId: payload.userId,
+    email: payload.email,
+    role,
+    name: payload.name,
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${SESSION_DURATION_SECONDS}s`)
@@ -47,11 +68,12 @@ export async function createSessionToken(payload: SessionPayload): Promise<strin
 export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getSecretKey());
-    if (!payload.userId || !payload.role || !payload.email) return null;
+    const role = normalizeUserRole(payload.role);
+    if (!payload.userId || !role || !payload.email) return null;
     return {
       userId: String(payload.userId),
       email: String(payload.email),
-      role: payload.role as UserRole,
+      role,
       name: String(payload.name || ""),
     };
   } catch {
@@ -59,27 +81,27 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
   }
 }
 
+export async function attachSessionCookie(
+  res: NextResponse,
+  payload: SessionPayload
+): Promise<void> {
+  const token = await createSessionToken(payload);
+  res.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());
+}
+
+export function clearSessionCookieOnResponse(res: NextResponse): void {
+  res.cookies.set(SESSION_COOKIE_NAME, "", getSessionCookieOptions(0));
+}
+
 export async function setSessionCookie(payload: SessionPayload): Promise<void> {
   const token = await createSessionToken(payload);
   const store = await cookies();
-  store.set(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_DURATION_SECONDS,
-  });
+  store.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());
 }
 
 export async function clearSessionCookie(): Promise<void> {
   const store = await cookies();
-  store.set(SESSION_COOKIE_NAME, "", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 0,
-  });
+  store.set(SESSION_COOKIE_NAME, "", getSessionCookieOptions(0));
 }
 
 export async function getSession(): Promise<SessionPayload | null> {

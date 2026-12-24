@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { hashPassword, setSessionCookie } from "@/lib/auth";
+import { attachSessionCookie, hashPassword } from "@/lib/auth";
+import { getDashboardPath } from "@/lib/constants";
 import { registerSchema } from "@/lib/validators";
 import { uniqueSlug } from "@/lib/utils";
 import { handleApiError } from "@/lib/api";
 import { createNotification, logActivity } from "@/lib/activity";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
@@ -68,13 +71,6 @@ export async function POST(req: Request) {
       return created;
     });
 
-    await setSessionCookie({
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-      name: user.name,
-    });
-
     await createNotification({
       userId: user.id,
       title: "Welcome to CareerHub!",
@@ -94,7 +90,20 @@ export async function POST(req: Request) {
       details: `${user.name} registered as ${user.role}.`,
     });
 
-    return NextResponse.json({ user }, { status: 201 });
+    const redirectTo = getDashboardPath(user.role);
+    const response = NextResponse.json(
+      { user, redirectTo },
+      { status: 201, headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
+
+    await attachSessionCookie(response, {
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      name: user.name,
+    });
+
+    return response;
   } catch (error) {
     return handleApiError(error);
   }

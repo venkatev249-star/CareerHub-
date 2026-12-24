@@ -86,3 +86,47 @@ export const DASHBOARD_HOME: Record<UserRole, string> = {
   RECRUITER: "/recruiter",
   ADMIN: "/admin",
 };
+
+const VALID_USER_ROLES = new Set<UserRole>(["CANDIDATE", "RECRUITER", "ADMIN"]);
+
+export function normalizeUserRole(role: unknown): UserRole | null {
+  if (typeof role !== "string") return null;
+  const upper = role.trim().toUpperCase() as UserRole;
+  return VALID_USER_ROLES.has(upper) ? upper : null;
+}
+
+export function getDashboardPath(role: UserRole): string {
+  return DASHBOARD_HOME[role];
+}
+
+export function resolvePostLoginRedirect(role: UserRole, nextPath?: string | null): string {
+  const home = getDashboardPath(role);
+  if (!nextPath || typeof nextPath !== "string") return home;
+
+  const trimmed = nextPath.trim();
+  // Only allow safe relative paths (prevent open redirects)
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return home;
+  }
+
+  const pathname = trimmed.split("?")[0].split("#")[0];
+
+  // Never bounce back to auth pages
+  const authPaths = ["/login", "/register", "/admin/login", "/forgot-password", "/reset-password"];
+  if (authPaths.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return home;
+  }
+
+  // Enforce role-compatible dashboard targets — ignore cross-role `next` params
+  const rolePrefixes: Array<{ prefix: string; requiredRole: UserRole }> = [
+    { prefix: "/candidate", requiredRole: "CANDIDATE" },
+    { prefix: "/recruiter", requiredRole: "RECRUITER" },
+    { prefix: "/admin", requiredRole: "ADMIN" },
+  ];
+  const matched = rolePrefixes.find((r) => pathname === r.prefix || pathname.startsWith(`${r.prefix}/`));
+  if (matched && matched.requiredRole !== role) {
+    return home;
+  }
+
+  return trimmed;
+}

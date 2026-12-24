@@ -3,17 +3,34 @@ import { jwtVerify } from "jose";
 
 const SESSION_COOKIE_NAME = "careerhub_session";
 
+type AppRole = "CANDIDATE" | "RECRUITER" | "ADMIN";
+
+const ROLE_HOME: Record<AppRole, string> = {
+  CANDIDATE: "/candidate",
+  RECRUITER: "/recruiter",
+  ADMIN: "/admin",
+};
+
 function getSecretKey(): Uint8Array {
   const secret = process.env.SESSION_SECRET || "careerhub-dev-only-secret-change-in-production-32chars!";
   return new TextEncoder().encode(secret);
 }
 
-async function getRoleFromRequest(req: NextRequest): Promise<string | null> {
+function normalizeRole(role: unknown): AppRole | null {
+  if (typeof role !== "string") return null;
+  const upper = role.trim().toUpperCase();
+  if (upper === "CANDIDATE" || upper === "RECRUITER" || upper === "ADMIN") {
+    return upper;
+  }
+  return null;
+}
+
+async function getRoleFromRequest(req: NextRequest): Promise<AppRole | null> {
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, getSecretKey());
-    return payload.role ? String(payload.role) : null;
+    return normalizeRole(payload.role);
   } catch {
     return null;
   }
@@ -26,7 +43,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const protectedRules: Array<{ prefix: string; role: string; loginPath: string }> = [
+  const protectedRules: Array<{ prefix: string; role: AppRole; loginPath: string }> = [
     { prefix: "/candidate", role: "CANDIDATE", loginPath: "/login" },
     { prefix: "/recruiter", role: "RECRUITER", loginPath: "/login" },
     { prefix: "/admin", role: "ADMIN", loginPath: "/admin/login" },
@@ -45,8 +62,7 @@ export async function middleware(req: NextRequest) {
   }
 
   if (role !== matched.role) {
-    const fallback = role === "ADMIN" ? "/admin" : role === "RECRUITER" ? "/recruiter" : "/candidate";
-    return NextResponse.redirect(new URL(fallback, req.url));
+    return NextResponse.redirect(new URL(ROLE_HOME[role], req.url));
   }
 
   return NextResponse.next();
